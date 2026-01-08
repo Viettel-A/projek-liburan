@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>MY BINI</title>
+    <link rel="stylesheet" href="bini.css">
+</head>
+<body>
+    <div id="content">
+        <h1>Welcome to my bini</h1>
+        <h2>You can find all of my bini</h2>
+    </div>
+
+    <button id="changeBtn">Bini</button>
+
+    <script>
+      const btn = document.getElementById('changeBtn');
+      const content = document.getElementById('content');
+
+      let toggled = false;
+      let photos = []; // persistent across views, each: {id, dataUrl, name}
+
+      const uid = () => Math.random().toString(36).slice(2,9);
+
+      function animateButton() {
+        btn.classList.add('click-anim');
+        btn.addEventListener('animationend', () => btn.classList.remove('click-anim'), { once: true });
+      }
+
+      function startFade() {
+        content.classList.remove('fade');
+        void content.offsetWidth; // reflow to restart animation
+        content.classList.add('fade');
+      }
+
+      function renderMainView() {
+        startFade();
+        // ensure gallery and upload modes removed on main view
+        content.classList.remove('gallery-mode');
+        content.classList.remove('upload-mode');
+        content.innerHTML = '<h1>Welcome to my bini</h1><h2>You can find all of my bini</h2>';
+        btn.textContent = 'Bini';
+      }
+
+      function renderUploadView() {
+        startFade();
+        // leave gallery-mode when editing/uploading more photos
+        content.classList.remove('gallery-mode');
+        // expand container for upload mode so previews aren't cut off
+        content.classList.add('upload-mode');
+
+        content.innerHTML = `
+          <h1>Terima kasih!</h1>
+          <p>Isi halaman telah diubah.</p>
+
+          <div class="upload-area">
+            <input id="photoInput" type="file" accept="image/*" multiple style="display:none;">
+            <button id="uploadBtn">Pilih Foto</button>
+            <button id="saveBtn">Simpan & Lanjut</button>
+          </div>
+
+          <div class="photos" id="photosContainer"></div>
+          <div class="hint">Tambah foto sebanyak yang kamu mau. Klik × untuk menghapus foto.</div>
+        `; 
+
+        const uploadBtnEl = document.getElementById('uploadBtn');
+        const saveBtn = document.getElementById('saveBtn');
+        const photoInputEl = document.getElementById('photoInput');
+        const photosContainer = document.getElementById('photosContainer');
+
+        uploadBtnEl.addEventListener('click', () => photoInputEl.click());
+
+        photoInputEl.addEventListener('change', () => {
+          const files = Array.from(photoInputEl.files);
+          files.forEach(file => {
+            if (!file.type.startsWith('image/')) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+              photos.push({ id: uid(), dataUrl: e.target.result, name: file.name });
+              renderPhotos();
+            };
+            reader.readAsDataURL(file);
+          });
+          // allow selecting same files again later
+          photoInputEl.value = '';
+        });
+
+        saveBtn.addEventListener('click', () => {
+          renderGalleryView();
+        });
+
+        renderPhotos();
+      }
+
+      function renderPhotos() {
+        const container = document.getElementById('photosContainer');
+        if (!container) return;
+        container.innerHTML = '';
+        photos.forEach(p => {
+          const wrap = document.createElement('div');
+          wrap.className = 'photo-wrapper';
+
+          const img = document.createElement('img');
+          img.className = 'photo-img';
+          img.src = p.dataUrl;
+          img.alt = p.name;
+
+          const del = document.createElement('button');
+          del.className = 'delete-btn';
+          del.title = 'Hapus foto';
+          del.textContent = '×';
+          del.addEventListener('click', () => {
+            photos = photos.filter(x => x.id !== p.id);
+            renderPhotos();
+          });
+
+          wrap.appendChild(img);
+          wrap.appendChild(del);
+          container.appendChild(wrap);
+        });
+      }
+
+      // -- Lightbox / Modal Helpers ------------------------------------------------
+      let currentIndex = 0;
+      function openLightbox(index) {
+        currentIndex = index;
+        // remove existing if any
+        const old = document.querySelector('.lightbox');
+        if (old) old.remove();
+
+        const lb = document.createElement('div');
+        lb.className = 'lightbox';
+        lb.innerHTML = `
+          <button class="lightbox-close" title="Tutup">×</button>
+          <button class="lightbox-nav prev" aria-label="Sebelumnya">‹</button>
+          <div class="lightbox-inner"><img src="${photos[index].dataUrl}" alt=""></div>
+          <button class="lightbox-nav next" aria-label="Berikutnya">›</button>
+        `;
+        document.body.appendChild(lb);
+
+        lb.querySelector('.lightbox-close').addEventListener('click', closeLightbox);
+        lb.querySelector('.lightbox-nav.prev').addEventListener('click', (e) => { e.stopPropagation(); showLightboxImage(currentIndex - 1); });
+        lb.querySelector('.lightbox-nav.next').addEventListener('click', (e) => { e.stopPropagation(); showLightboxImage(currentIndex + 1); });
+
+        lb.addEventListener('click', (e) => { if (e.target === lb) closeLightbox(); });
+      }
+
+      function closeLightbox() {
+        const lb = document.querySelector('.lightbox');
+        if (lb) lb.remove();
+      }
+
+      function showLightboxImage(index) {
+        if (index < 0 || index >= photos.length) return;
+        currentIndex = index;
+        const img = document.querySelector('.lightbox .lightbox-inner img');
+        if (img) img.src = photos[index].dataUrl;
+      }
+
+      // keyboard navigation for lightbox
+      document.addEventListener('keydown', (e) => {
+        const lb = document.querySelector('.lightbox');
+        if (!lb) return;
+        if (e.key === 'Escape') closeLightbox();
+        if (e.key === 'ArrowLeft') showLightboxImage(currentIndex - 1);
+        if (e.key === 'ArrowRight') showLightboxImage(currentIndex + 1);
+      });
+
+      // -- Gallery (click, drag-to-scroll, and polaroid actions) -------------------
+      function renderGalleryView() {
+        startFade();
+        // leave upload-mode and mark content as gallery mode so we can add a wider border/outline
+        content.classList.remove('upload-mode');
+        content.classList.add('gallery-mode');
+
+        const photosHtml = photos.map((p, i) => `
+          <div class="polaroid" data-id="${p.id}" data-index="${i}" style="transform: rotate(${(Math.random()*10-5).toFixed(2)}deg);">
+            <img src="${p.dataUrl}" alt="">
+            <button class="delete-btn small" title="Hapus">×</button>
+          </div>
+        `).join('');
+
+        content.innerHTML = `
+          <h1>MY BINI</h1>
+          <div class="decor">💌</div>
+          <div class="gallery" id="gallery">${photosHtml || '<p class="empty">Belum ada foto. Tambah dulu di halaman sebelumnya.</p>'}</div>
+          <div class="gallery-actions">
+            <button id="editBtn">Kembali & Edit</button>
+          </div>
+        `;
+
+        // attach handlers for delete on polaroids and edit button
+        document.querySelectorAll('.polaroid .delete-btn.small').forEach(btnEl => {
+          btnEl.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const id = e.target.closest('.polaroid').getAttribute('data-id');
+            photos = photos.filter(p => p.id !== id);
+            renderGalleryView();
+          });
+        });
+
+        document.getElementById('editBtn').addEventListener('click', () => {
+          renderUploadView();
+        });
+
+        // clicking a polaroid opens lightbox (ignore clicks on delete button)
+        document.querySelectorAll('.polaroid').forEach(el => {
+          el.addEventListener('click', (e) => {
+            if (e.target.closest('.delete-btn')) return;
+            const idx = Number(el.getAttribute('data-index'));
+            openLightbox(idx);
+          });
+        });
+
+        // make gallery horizontally scrollable with drag-to-scroll support ONLY when needed
+        const galleryEl = document.getElementById('gallery');
+        if (galleryEl) {
+          // check if horizontal overflow exists — if not, let it wrap and don't attach drag/wheel handlers
+          const needsHorizontal = galleryEl.scrollWidth > galleryEl.clientWidth + 10;
+          if (needsHorizontal) {
+            let isDown = false, startX, scrollLeft;
+            galleryEl.classList.remove('grabbing');
+            galleryEl.addEventListener('mousedown', (e) => { isDown = true; galleryEl.classList.add('grabbing'); startX = e.pageX - galleryEl.offsetLeft; scrollLeft = galleryEl.scrollLeft; });
+            galleryEl.addEventListener('mouseleave', () => { isDown = false; galleryEl.classList.remove('grabbing'); });
+            galleryEl.addEventListener('mouseup', () => { isDown = false; galleryEl.classList.remove('grabbing'); });
+            galleryEl.addEventListener('mousemove', (e) => { if (!isDown) return; e.preventDefault(); const x = e.pageX - galleryEl.offsetLeft; const walk = (x - startX); galleryEl.scrollLeft = scrollLeft - walk; });
+            // touch support
+            galleryEl.addEventListener('touchstart', (e) => { startX = e.touches[0].pageX - galleryEl.offsetLeft; scrollLeft = galleryEl.scrollLeft; }, { passive: true });
+            galleryEl.addEventListener('touchmove', (e) => { const x = e.touches[0].pageX - galleryEl.offsetLeft; const walk = (x - startX); galleryEl.scrollLeft = scrollLeft - walk; }, { passive: true });
+
+            // map vertical mouse wheel to horizontal scroll (and prevent page scroll while over gallery)
+            galleryEl.addEventListener('wheel', (e) => {
+              if (e.deltaY === 0) return; // no vertical scroll
+              e.preventDefault();
+              galleryEl.scrollLeft += e.deltaY;
+            }, { passive: false });
+
+            // allow mouse cursor changes while dragging
+            galleryEl.addEventListener('mousedown', () => galleryEl.classList.add('grabbing'));
+            galleryEl.addEventListener('mouseup', () => galleryEl.classList.remove('grabbing'));
+          } else {
+            // ensure default cursor when wrapping is used
+            galleryEl.classList.remove('grabbing');
+            galleryEl.style.cursor = 'default';
+          }
+        }
+      }
+
+      // initial button toggles between main and upload view
+      btn.addEventListener('click', () => {
+        animateButton();
+        if (!toggled) {
+          renderUploadView();
+          btn.textContent = 'Kembali';
+        } else {
+          renderMainView();
+        }
+        toggled = !toggled;
+      });
+    </script>
+</body>
+</html>
